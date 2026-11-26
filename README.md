@@ -8,7 +8,9 @@ Tools to download the full LLDJ Loto history, test number-picking strategies hon
 | `lotto_lib.py` | Odds, grid features, popularity model, strategy implementations. |
 | `analyze.py` | Ball-bias tests, popularity model, coverage maths, walk-forward backtest of 15 strategies → `reports/analysis.json`. |
 | `generate.py` | Makes N grids for the next draw (default 4) using the anti-popular strategy. |
-| `previous/` | Original history files (superseded by `data/draws.json`, which fixes some wrong dates/numbers in them). |
+| `lbn_6_42_all.txt` | Complete corrected history (all 2,469 draws, newest first) in the same format as the original files. |
+| `data/lldj_loto_history_chrome.json` | Same full history downloaded through Chrome on lldj.com (with prize tiers); verified identical to `data/draws.json`. |
+| `previous/` | Original history files (658+7 entries; 24 had wrong dates/numbers/duplicates and 1,827 draws were missing — superseded by `lbn_6_42_all.txt`). |
 
 ## Findings (2,469 draws, 2002-09-12 → 2026-11-23)
 - **Balls are fair.** Chi-square on number frequencies p = 0.11 (all), 0.70 (last 500). No number is "due" or "hot" in any exploitable way.
