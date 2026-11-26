@@ -39,3 +39,17 @@ python login.py --check               dry run: shows which fields it found, type
 | `HEADLESS` | `false` | Run without a window |
 
 Google and some other sites block sign-in from automated Chrome ("this browser may not be secure"). Sign in by hand once in this Chrome window; the profile then remembers you.
+
+## Loto scripts (lldj.com)
+Both use this folder's `.env` and `chrome-profile\`, and sign in through `login.py` when the session has expired.
+
+| Run | What it does |
+|---|---|
+| `balance.bat` / `python balance.py` | Prints your balance and how many grids it covers; saves `..\data\balance.json`. `--no-login` = only use the saved session. |
+| `buy_tickets.bat --dry-run` | Fills the cart with the newest `..\plays\draw_<next>.json`, unticks Zeed, checks every grid and the total, stops before BUY. |
+| `buy_tickets.bat` | Same, then asks you to type **BUY**, buys, checks the balance dropped by the right amount, marks the play file `purchased: true` and saves a screenshot. |
+| `python buy_tickets.py --yes` | No question, for a scheduled task. Capped by `MAX_SPEND_LBP` in `.env`. |
+
+It refuses to buy if: the play file isn't for the next draw or is already bought, the cart isn't empty, any grid is missing/extra/duplicated, the total isn't grids × 100,000, the balance is too low, or the cost is over `MAX_SPEND_LBP`.
+
+Typical round: `python ..\generate.py 99 --max-overlap 2 --save` → `buy_tickets.bat` → after the draw `python ..\check_plays.py`.
