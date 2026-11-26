@@ -10,6 +10,8 @@ Tools to download the full LLDJ Loto history, test number-picking strategies hon
 | `generate.py` | Makes N grids for the next draw (default 4) using the anti-popular strategy. |
 | `lbn_6_42_all.txt` | Complete corrected history (all 2,469 draws, newest first) in the same format as the original files. |
 | `data/lldj_loto_history_chrome.json` | Same full history downloaded through Chrome on lldj.com (with prize tiers); verified identical to `data/draws.json`. |
+| `check_plays.py` | After a draw: fetches results, scores every saved play in `plays/`, updates `plays/ledger.md` (cost, hits, winnings). |
+| `plays/` | One JSON per draw with the grids played (`python generate.py 99 --max-overlap 2 --save`). |
 | `previous/` | Original history files (658+7 entries; 24 had wrong dates/numbers/duplicates and 1,827 draws were missing — superseded by `lbn_6_42_all.txt`). |
 
 ## Findings (2,469 draws, 2002-09-12 → 2026-11-23)

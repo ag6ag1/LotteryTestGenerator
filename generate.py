@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--max-overlap", type=int, default=1)
     ap.add_argument("--candidates", type=int, default=300000)
+    ap.add_argument("--save", action="store_true", help="save grids to plays/draw_<next>.json")
     a = ap.parse_args()
 
     draws = L.load_draws()
@@ -48,15 +49,20 @@ def main():
 
     # greedy pick: least popular first, limit shared numbers between any two grids;
     # add a little randomness among the top candidates so reruns differ
-    pool = ranked[:4000]
+    pool = ranked[:max(4000, a.n * 600)]
     rng.shuffle(pool)
     pool.sort(key=lambda g: L.grid_popularity(g, pop) + rng.uniform(0, 0.02))
     chosen = []
-    for g in pool:
-        if all(len(set(g) & set(c)) <= a.max_overlap for c in chosen):
-            chosen.append(g)
-        if len(chosen) == a.n:
-            break
+    overlap = a.max_overlap
+    while len(chosen) < a.n:
+        for g in pool:
+            if g not in chosen and all(len(set(g) & set(c)) <= overlap for c in chosen):
+                chosen.append(g)
+            if len(chosen) == a.n:
+                break
+        overlap += 1  # relax only if the pool ran out
+    if overlap - 1 > a.max_overlap:
+        print(f"note: needed max overlap {overlap - 1} to fit {a.n} grids")
 
     last = draws[-1]
     print(f"Data: {len(draws)} draws, last #{last['draw']} {last['date']} -> {last['main']} + {last['bonus']}")
@@ -69,6 +75,22 @@ def main():
               f"(lower = fewer people share your win)")
     used = sorted({x for g in chosen for x in g})
     print(f"\nDistinct numbers covered: {len(used)}/42")
+    if a.save:
+        import json
+        from datetime import datetime
+        from pathlib import Path
+        out = Path(__file__).parent / "plays" / f"draw_{last['draw'] + 1}.json"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(json.dumps({
+            "draw": last["draw"] + 1,
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "strategy": "anti_popular",
+            "price_per_grid": 100000,
+            "zeed": False,
+            "purchased": False,
+            "grids": [list(g) for g in chosen],
+        }, indent=1))
+        print(f"saved {len(chosen)} grids -> {out}")
 
 
 if __name__ == "__main__":
