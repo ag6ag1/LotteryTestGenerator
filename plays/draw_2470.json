@@ -4,7 +4,7 @@
  "strategy": "anti_popular",
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
  "grids": [
   [
    26,
@@ -817,5 +817,8 @@
    "6": 0
   },
   "won": 400000
- }
+ },
+ "balance_before": 9967182,
+ "balance_after_purchase": 67182,
+ "note": "purchase confirmed from balance: 9,967,182 - 9,900,000 + 400,000 prize = 467,182 on 2026-11-27"
 }
