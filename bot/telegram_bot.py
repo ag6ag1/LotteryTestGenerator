@@ -1,0 +1,311 @@
+"""Loto Telegram bot: prepare grids, buy them, check balance and results from your phone.
+
+Runs on the laptop (start_bot.bat). Settings in bot/.env:
+  TELEGRAM_TOKEN=123456:ABC...        from @BotFather
+  ALLOWED_CHAT_IDS=111111111          your chat id (send /start once; the bot tells you yours)
+
+Buying always goes: /buy -> summary with Confirm / Cancel -> Confirm runs autologin/buy_tickets.py --yes.
+After every draw the bot checks the result by itself and sends it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import tg_menu as M
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent
+PLAYS = PROJECT / "plays"
+AUTOLOGIN = PROJECT / "autologin"
+PRICE = 100_000
+
+sys.path.insert(0, str(PROJECT))
+import fetch_draws  # noqa: E402
+
+
+# ---------------- settings / telegram ----------------
+def read_env(path: Path) -> dict[str, str]:
+    cfg = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip().strip("'\"")
+    return cfg
+
+
+CFG = read_env(HERE / ".env")
+TOKEN = CFG.get("TELEGRAM_TOKEN", "")
+ALLOWED = {int(x) for x in CFG.get("ALLOWED_CHAT_IDS", "").replace(" ", "").split(",") if x.lstrip("-").isdigit()}
+API = f"https://api.telegram.org/bot{TOKEN}/"
+STATE = HERE / "state.json"
+JOB = threading.Lock()  # one script at a time (prepare / buy / balance)
+
+
+def tg(method: str, **params):
+    data = urllib.parse.urlencode({k: json.dumps(v) if isinstance(v, (dict, list)) else v
+                                   for k, v in params.items()}).encode()
+    try:
+        with urllib.request.urlopen(API + method, data=data, timeout=70) as r:
+            return json.loads(r.read().decode())
+    except Exception as e:  # network hiccup: log and carry on
+        print(f"telegram {method} failed: {e}")
+        return {}
+
+
+def send(chat, text, markup=None):
+    for k in range(0, max(len(text), 1), 3900):
+        tg("sendMessage", chat_id=chat, text=text[k:k + 3900],
+           **({"reply_markup": markup} if markup and k + 3900 >= len(text) else {}))
+
+
+# ---------------- helpers ----------------
+def run(args: list[str], cwd: Path, timeout=900) -> tuple[int, str]:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    try:
+        p = subprocess.run([sys.executable, *args], cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout, env=env)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 1, "Timed out."
+
+
+def last_draw() -> int:
+    return json.loads((PROJECT / "data" / "draws.json").read_text())[-1]["draw"]
+
+
+def next_play() -> tuple[Path, dict | None]:
+    n = last_draw() + 1
+    f = PLAYS / f"draw_{n}.json"
+    return f, (json.loads(f.read_text()) if f.exists() else None)
+
+
+def fmt_grids(grids) -> str:
+    return "\n".join(f"{i:>2}. " + " ".join(f"{x:>2}" for x in g) for i, g in enumerate(grids, 1))
+
+
+def load_state() -> dict:
+    return json.loads(STATE.read_text()) if STATE.exists() else {}
+
+
+def save_state(s: dict):
+    STATE.write_text(json.dumps(s))
+
+
+# ---------------- commands ----------------
+def cmd_help(chat, _):
+    send(chat, "Commands:\n/menu – buttons\n/prepare N – make N grids for the next draw (/prepare all = whole balance)\n"
+               "/grids – show prepared grids\n/buy – buy them (asks Confirm first)\n/balance – lldj balance\n"
+               "/results – last draw vs your grids\n/ledger – all plays, spent and won")
+
+
+def cmd_menu(chat, _):
+    title, markup = M.keyboard()
+    send(chat, title, markup)
+
+
+def cmd_balance(chat, _):
+    with JOB:
+        code, out = run(["balance.py"], AUTOLOGIN, timeout=180)
+    send(chat, out.splitlines()[-1] if out else "No answer from balance.py")
+
+
+def cmd_prepare(chat, arg):
+    with JOB:
+        run(["fetch_draws.py"], PROJECT)
+        f, play = next_play()
+        if play and play.get("purchased"):
+            return send(chat, f"Draw {play['draw']} is already bought ({len(play['grids'])} grids). Nothing changed.")
+        if arg.strip().lower() == "all":
+            code, out = run(["balance.py"], AUTOLOGIN, timeout=180)
+            if code:
+                return send(chat, "Couldn't read the balance: " + (out.splitlines()[-1] if out else "?"))
+            n = json.loads((PROJECT / "data" / "balance.json").read_text())["balance_lbp"] // PRICE
+        else:
+            try:
+                n = int(arg.strip())
+            except ValueError:
+                return send(chat, "Use /prepare 4 (a number) or /prepare all")
+        if not 1 <= n <= 300:
+            return send(chat, f"{n} grids? Choose between 1 and 300.")
+        overlap = "1" if n <= 40 else "2"
+        code, out = run(["generate.py", str(n), "--save", "--max-overlap", overlap], PROJECT, timeout=300)
+        if code:
+            return send(chat, "generate.py failed:\n" + out[-1500:])
+    f, play = next_play()
+    send(chat, f"Draw {play['draw']}: {n} grids prepared, {n * PRICE:,} LBP (Zeed off).\n\n{fmt_grids(play['grids'])}",
+         M.confirm_buttons(f"/buyask", "🛒 Buy these"))
+
+
+def cmd_grids(chat, _):
+    f, play = next_play()
+    if not play:
+        return send(chat, "No grids prepared for the next draw. Use /prepare 4")
+    status = "BOUGHT" if play.get("purchased") else "not bought yet"
+    send(chat, f"Draw {play['draw']} – {len(play['grids'])} grids – {status}\n\n{fmt_grids(play['grids'])}")
+
+
+def cmd_buy(chat, _):
+    """Step 1: summary + Confirm / Cancel. Nothing is bought here."""
+    f, play = next_play()
+    if not play:
+        return send(chat, "No grids prepared for the next draw. Use /prepare 4 first.")
+    if play.get("purchased"):
+        return send(chat, f"Draw {play['draw']} is already bought.")
+    n = len(play["grids"])
+    send(chat, f"Buy {n} grids for draw {play['draw']}?\nTotal {n * PRICE:,} LBP, Zeed off.\n\n{fmt_grids(play['grids'])}",
+         M.confirm_buttons(f"/buyconfirm {play['draw']} {n}", "✅ Confirm – buy"))
+
+
+def cmd_buyconfirm(chat, arg):
+    """Step 2: only from the Confirm button; draw + count must still match the file."""
+    f, play = next_play()
+    try:
+        draw, n = map(int, arg.split())
+    except ValueError:
+        return send(chat, "Use the Buy button: /buy")
+    if not play or play["draw"] != draw or len(play["grids"]) != n or play.get("purchased"):
+        return send(chat, "The prepared grids changed since that button was shown. Send /buy again.")
+    if not JOB.acquire(blocking=False):
+        return send(chat, "Busy with another job, try again in a minute.")
+    try:
+        send(chat, f"Buying {n} grids for draw {draw}… (1–3 minutes)")
+        code, out = run(["buy_tickets.py", "--yes", "--file", str(f)], AUTOLOGIN, timeout=900)
+    finally:
+        JOB.release()
+    tail = "\n".join(out.splitlines()[-6:])
+    send(chat, ("✅ " if code == 0 else "⚠️ Not bought. ") + tail)
+    shot = f.with_suffix(".png")
+    if code == 0 and shot.exists():
+        boundary = "----lotto"
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat}\r\n"
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"{shot.name}\"\r\n"
+                f"Content-Type: image/png\r\n\r\n").encode() + shot.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(API + "sendPhoto", data=body,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            urllib.request.urlopen(req, timeout=60).read()
+        except Exception as e:
+            print("sendPhoto failed:", e)
+
+
+def ledger_rows() -> list[str]:
+    led = (PLAYS / "ledger.md").read_text(encoding="utf-8").splitlines()
+    return [l for l in led if l.startswith("| ") and not l.startswith("| Draw")]
+
+
+def cmd_results(chat, _):
+    with JOB:
+        run(["check_plays.py"], PROJECT)
+    rows = ledger_rows()
+    send(chat, "Last play:\n" + (rows[-1] if rows else "none") + "\n\n(columns: draw | date | result | grids | bought | cost | hits 3/4/5/5+B/6 | won | net)")
+
+
+def cmd_ledger(chat, _):
+    with JOB:
+        run(["check_plays.py"], PROJECT)
+    text = (PLAYS / "ledger.md").read_text(encoding="utf-8")
+    send(chat, text.replace("|---|---|---|---|---|---|---|---|---|\n", ""))
+
+
+COMMANDS = {"/start": cmd_menu, "/menu": cmd_menu, "/help": cmd_help, "/balance": cmd_balance,
+            "/prepare": cmd_prepare, "/grids": cmd_grids, "/buy": cmd_buy, "/buyask": cmd_buy,
+            "/buyconfirm": cmd_buyconfirm, "/results": cmd_results, "/ledger": cmd_ledger}
+
+
+def dispatch(chat, text):
+    cmd, _, arg = text.strip().partition(" ")
+    fn = COMMANDS.get(cmd.split("@")[0].lower())
+    if cmd.lower() == "/buyconfirm" and not getattr(dispatch, "from_button", False):
+        return send(chat, "Buying only works from the ✅ Confirm button. Send /buy.")
+    if fn:
+        threading.Thread(target=fn, args=(chat, arg), daemon=True).start()
+    elif (sec := M.section_for(text)):
+        title, markup = M.keyboard(sec)
+        send(chat, title, markup)
+    else:
+        send(chat, "Send /menu for the buttons.")
+
+
+# ---------------- automatic result check after each draw ----------------
+def watcher():
+    while True:
+        try:
+            if ALLOWED and fetch_draws.fetch(last_draw() + 1):
+                run(["fetch_draws.py"], PROJECT)
+                run(["check_plays.py"], PROJECT)
+                s = load_state()
+                n = last_draw()
+                if s.get("announced", 0) < n:
+                    d = json.loads((PROJECT / "data" / "draws.json").read_text())[-1]
+                    play = PLAYS / f"draw_{n}.json"
+                    msg = f"🎱 Draw {n} ({d['date']}): {' '.join(map(str, d['main']))} + {d['bonus']}"
+                    if play.exists():
+                        r = json.loads(play.read_text()).get("result", {})
+                        h = r.get("hits", {})
+                        msg += (f"\nYour {len(json.loads(play.read_text())['grids'])} grids: 3 good ×{h.get('3', 0)}, "
+                                f"4 ×{h.get('4', 0)}, 5 ×{h.get('5', 0)}, 5+B ×{h.get('5B', 0)}, 6 ×{h.get('6', 0)}"
+                                f"\nWon: {r.get('won', 0):,} LBP")
+                    msg += "\n\nNext: /prepare 4 then /buy"
+                    for chat in ALLOWED:
+                        send(chat, msg, M.keyboard("tickets")[1])
+                    s["announced"] = n
+                    save_state(s)
+        except Exception as e:
+            print("watcher:", e)
+        time.sleep(15 * 60)
+
+
+# ---------------- main loop ----------------
+def main():
+    if not TOKEN:
+        sys.exit("Put TELEGRAM_TOKEN (and ALLOWED_CHAT_IDS) in bot/.env – see .env.example")
+    print("Loto bot running. Allowed chats:", ALLOWED or "none yet (send /start to get your id)")
+    threading.Thread(target=watcher, daemon=True).start()
+    offset = load_state().get("offset", 0)
+    while True:
+        res = tg("getUpdates", offset=offset, timeout=50, allowed_updates=["message", "callback_query"])
+        for u in res.get("result", []):
+            offset = u["update_id"] + 1
+            s = load_state(); s["offset"] = offset; save_state(s)
+            if "callback_query" in u:
+                q = u["callback_query"]
+                chat = q["message"]["chat"]["id"]
+                tg("answerCallbackQuery", callback_query_id=q["id"])
+                if chat not in ALLOWED:
+                    continue
+                kind, *rest = M.press(q.get("data", ""))
+                if kind == "edit":
+                    tg("editMessageText", chat_id=chat, message_id=q["message"]["message_id"],
+                       text=rest[0], reply_markup=rest[1])
+                elif kind == "say":
+                    send(chat, rest[0])
+                elif kind == "run":
+                    # remove the buttons so a Confirm can't be pressed twice
+                    tg("editMessageReplyMarkup", chat_id=chat, message_id=q["message"]["message_id"],
+                       reply_markup={"inline_keyboard": []})
+                    dispatch.from_button = True
+                    dispatch(chat, rest[0])
+                    dispatch.from_button = False
+            elif "message" in u and "text" in u["message"]:
+                chat = u["message"]["chat"]["id"]
+                if chat not in ALLOWED:
+                    send(chat, f"Not allowed. Your chat id is {chat} – add it to ALLOWED_CHAT_IDS in bot/.env "
+                               "on the laptop and restart the bot.")
+                    continue
+                dispatch(chat, u["message"]["text"])
+        if not res:
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()

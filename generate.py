@@ -81,6 +81,8 @@ def main():
         from pathlib import Path
         out = Path(__file__).parent / "plays" / f"draw_{last['draw'] + 1}.json"
         out.parent.mkdir(exist_ok=True)
+        if out.exists() and json.loads(out.read_text()).get("purchased"):
+            raise SystemExit(f"{out.name} is already purchased - not overwriting it.")
         out.write_text(json.dumps({
             "draw": last["draw"] + 1,
             "created": datetime.now().isoformat(timespec="seconds"),
