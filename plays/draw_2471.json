@@ -41,5 +41,24 @@
  ],
  "balance_before": 467182,
  "balance_after": 67182,
- "note": "purchase confirmed from balance on 2026-11-30"
+ "note": "purchase confirmed from balance on 2026-11-30",
+ "result": {
+  "main": [
+   10,
+   14,
+   23,
+   28,
+   40,
+   42
+  ],
+  "bonus": 31,
+  "hits": {
+   "3": 0,
+   "4": 0,
+   "5": 0,
+   "5B": 0,
+   "6": 0
+  },
+  "won": 0
+ }
 }
