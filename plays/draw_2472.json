@@ -4,7 +4,7 @@
  "strategy": "all_methods",
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
  "methods": [
   "random",
   "random_disjoint",
@@ -152,5 +152,8 @@
    37,
    40
   ]
- ]
+ ],
+ "purchased_at": "2026-12-03T11:42:16",
+ "balance_before": 3110182,
+ "balance_after": 1510182
 }
