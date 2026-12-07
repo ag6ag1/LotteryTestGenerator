@@ -4,7 +4,7 @@
  "strategy": "spread",
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
  "grids": [
   [
    1,
@@ -126,5 +126,8 @@
    27,
    33
   ]
- ]
+ ],
+ "purchased_at": "2026-12-07T16:35:16",
+ "balance_before": 1510182,
+ "balance_after": 10182
 }

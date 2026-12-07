@@ -6,3 +6,5 @@ __pycache__/
 chrome-profile*/
 bot/state.json
 data/all_combos.npy
+data/balance.json
+plays/*.png
