@@ -3,6 +3,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
-chrome-profile/
+chrome-profile*/
 bot/state.json
 data/all_combos.npy

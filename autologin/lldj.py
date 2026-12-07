@@ -1,10 +1,15 @@
 """Shared lldj.com helpers for balance.py and buy_tickets.py.
 
-Uses login.py (same .env, same chrome-profile) to open Chrome and sign in when needed.
+Uses login.py (same .env) to open Chrome and sign in when needed. Every run gets its own
+temporary Chrome profile: on this PC a used profile can't be reopened by Selenium (Windows denies
+it access to Chrome's Preferences file). Set CHROME_PROFILE in .env to force a fixed folder.
 """
 from __future__ import annotations
 
+import atexit
 import re
+import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -48,6 +53,11 @@ def sign_in(driver, cfg) -> bool:
 
 def open_play_page(cfg, allow_login=True):
     """Start Chrome on the Loto play page, signing in if needed. Returns the driver."""
+    if not cfg.get("CHROME_PROFILE"):
+        tmp = tempfile.mkdtemp(prefix="lldj-chrome-")
+        cfg = {**cfg, "CHROME_PROFILE": tmp}
+        if not L.is_true(cfg.get("KEEP_OPEN"), True):  # a window left open still needs its folder
+            atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     driver = L.start_chrome(cfg)
     driver.get(PLAY_URL)
     ready = L.wait_for(lambda: "Your Balance" in page_text(driver) or needs_login(driver, cfg), L.FIND_TIMEOUT)
