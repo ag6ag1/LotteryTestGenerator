@@ -9,6 +9,7 @@ After every draw the bot checks the result by itself and sends it.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -93,6 +94,11 @@ def fmt_grids(grids) -> str:
     return "\n".join(f"{i:>2}. " + " ".join(f"{x:>2}" for x in g) for i, g in enumerate(grids, 1))
 
 
+def grids_id(play) -> str:
+    """Short fingerprint of the exact grids, so an old Confirm button can't buy different ones."""
+    return hashlib.sha256(json.dumps(play["grids"]).encode()).hexdigest()[:12]
+
+
 def load_state() -> dict:
     return json.loads(STATE.read_text()) if STATE.exists() else {}
 
@@ -163,17 +169,19 @@ def cmd_buy(chat, _):
         return send(chat, f"Draw {play['draw']} is already bought.")
     n = len(play["grids"])
     send(chat, f"Buy {n} grids for draw {play['draw']}?\nTotal {n * PRICE:,} LBP, Zeed off.\n\n{fmt_grids(play['grids'])}",
-         M.confirm_buttons(f"/buyconfirm {play['draw']} {n}", "✅ Confirm – buy"))
+         M.confirm_buttons(f"/buyconfirm {play['draw']} {n} {grids_id(play)}", "✅ Confirm – buy"))
 
 
 def cmd_buyconfirm(chat, arg):
-    """Step 2: only from the Confirm button; draw + count must still match the file."""
+    """Step 2: only from the Confirm button; draw, count and the exact grids must still match the file."""
     f, play = next_play()
     try:
-        draw, n = map(int, arg.split())
+        draw, n, gid = arg.split()
+        draw, n = int(draw), int(n)
     except ValueError:
-        return send(chat, "Use the Buy button: /buy")
-    if not play or play["draw"] != draw or len(play["grids"]) != n or play.get("purchased"):
+        return send(chat, "That button is from an older message. Send /buy again.")
+    if (not play or play["draw"] != draw or len(play["grids"]) != n or grids_id(play) != gid
+            or play.get("purchased")):
         return send(chat, "The prepared grids changed since that button was shown. Send /buy again.")
     if not JOB.acquire(blocking=False):
         return send(chat, "Busy with another job, try again in a minute.")
