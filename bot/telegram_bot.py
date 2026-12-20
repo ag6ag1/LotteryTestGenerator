@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -52,15 +53,32 @@ STATE = HERE / "state.json"
 JOB = threading.Lock()  # one script at a time (prepare / buy / balance)
 
 
+_down_since = None  # when Telegram stopped answering (one log line per outage, not one per retry)
+
+
+def stamp() -> str:
+    return time.strftime("%Y-%m-%d %H:%M")
+
+
 def tg(method: str, **params):
+    global _down_since
     data = urllib.parse.urlencode({k: json.dumps(v) if isinstance(v, (dict, list)) else v
                                    for k, v in params.items()}).encode()
     try:
         with urllib.request.urlopen(API + method, data=data, timeout=70) as r:
-            return json.loads(r.read().decode())
-    except Exception as e:  # network hiccup: log and carry on
-        print(f"telegram {method} failed: {e}")
+            out = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:  # Telegram answered with an error: always worth a line
+        print(f"{stamp()} telegram {method} failed: HTTP {e.code} {e.reason}")
         return {}
+    except Exception as e:  # no connection: log once, the main loop keeps retrying
+        if _down_since is None:
+            _down_since = time.time()
+            print(f"{stamp()} can't reach Telegram ({e}) - retrying quietly until it's back")
+        return {}
+    if _down_since is not None:
+        print(f"{stamp()} Telegram reachable again after {(time.time() - _down_since) / 60:.0f} min")
+        _down_since = None
+    return out
 
 
 def send(chat, text, markup=None):
