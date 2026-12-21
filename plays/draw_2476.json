@@ -6,7 +6,7 @@
  "random": false,
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
  "methods": [
   "hot_10",
   "hot_10",
@@ -263,5 +263,8 @@
    "6": 0
   },
   "won": 1200000
- }
+ },
+ "purchased_at": "2026-12-17",
+ "order": "8657696",
+ "bought_via": "chrome (user pressed BUY)"
 }
