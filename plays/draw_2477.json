@@ -6,7 +6,10 @@
  "random": false,
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
+ "purchased_at": "2026-12-21",
+ "bought_via": "chrome (user pressed BUY)",
+ "evidence": "cart emptied and lldj balance fell 3,643,166 -> 1,843,166 LBP (= 18 x 100,000, Zeed off); order number not seen (lldj signed out)",
  "methods": [
   "longrun",
   "longrun",
@@ -172,5 +175,24 @@
    29,
    41
   ]
- ]
+ ],
+ "result": {
+  "main": [
+   7,
+   23,
+   30,
+   33,
+   37,
+   41
+  ],
+  "bonus": 6,
+  "hits": {
+   "3": 0,
+   "4": 1,
+   "5": 0,
+   "5B": 0,
+   "6": 0
+  },
+  "won": 2263224
+ }
 }

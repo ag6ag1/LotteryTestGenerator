@@ -263,6 +263,27 @@ def dispatch(chat, text):
 
 
 # ---------------- automatic result check after each draw ----------------
+def result_message(n: int) -> str:
+    """Draw n in plain words: the winning numbers, then each saved ticket that won something."""
+    d = next(x for x in json.loads((PROJECT / "data" / "draws.json").read_text()) if x["draw"] == n)
+    msg = f"🎱 Draw {n} ({d['date']})\nWinning numbers: {' '.join(map(str, d['main']))}   bonus: {d['bonus']}"
+    play_file = PLAYS / f"draw_{n}.json"
+    if play_file.exists():
+        play = json.loads(play_file.read_text())
+        main, wins = set(d["main"]), []
+        for g in play["grids"]:
+            k = len(main & set(g))
+            if k >= 3:
+                what = "5 numbers + bonus" if k == 5 and d["bonus"] in g else f"{k} numbers"
+                wins.append(f"✅ {' '.join(map(str, g))}  → matched {what}")
+        msg += f"\n\nYour {len(play['grids'])} tickets:\n" + ("\n".join(wins) if wins else
+                                                            "no ticket matched 3 or more numbers")
+        won = play.get("result", {}).get("won", 0)
+        msg += (f"\nWon: {won:,} LBP" if play.get("purchased") else
+                f"\nPrize if you bought them: {won:,} LBP (not marked as bought yet)")
+    return msg + "\n\nNext draw: /prepare 4 makes 4 new tickets, then /buy"
+
+
 def watcher():
     while True:
         try:
@@ -272,16 +293,7 @@ def watcher():
                 s = load_state()
                 n = last_draw()
                 if s.get("announced", 0) < n:
-                    d = json.loads((PROJECT / "data" / "draws.json").read_text())[-1]
-                    play = PLAYS / f"draw_{n}.json"
-                    msg = f"🎱 Draw {n} ({d['date']}): {' '.join(map(str, d['main']))} + {d['bonus']}"
-                    if play.exists():
-                        r = json.loads(play.read_text()).get("result", {})
-                        h = r.get("hits", {})
-                        msg += (f"\nYour {len(json.loads(play.read_text())['grids'])} grids: 3 good ×{h.get('3', 0)}, "
-                                f"4 ×{h.get('4', 0)}, 5 ×{h.get('5', 0)}, 5+B ×{h.get('5B', 0)}, 6 ×{h.get('6', 0)}"
-                                f"\nWon: {r.get('won', 0):,} LBP")
-                    msg += "\n\nNext: /prepare 4 then /buy"
+                    msg = result_message(n)
                     for chat in ALLOWED:
                         send(chat, msg, M.keyboard("tickets")[1])
                     s["announced"] = n
