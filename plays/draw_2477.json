@@ -8,8 +8,12 @@
  "zeed": false,
  "purchased": true,
  "purchased_at": "2026-12-21",
+ "order": "8670602",
  "bought_via": "chrome (user pressed BUY)",
- "evidence": "cart emptied and lldj balance fell 3,643,166 -> 1,843,166 LBP (= 18 x 100,000, Zeed off); order number not seen (lldj signed out)",
+ "evidence": "cart emptied and lldj balance fell 3,643,166 -> 1,843,166 LBP (= 18 x 100,000, Zeed off); order 8670602 in Account History",
+ "paid": 1810578,
+ "paid_order": "8676776",
+ "paid_note": "lldj credited 80% of the 2,263,224 4-match prize (20% held back)",
  "methods": [
   "longrun",
   "longrun",
@@ -193,6 +197,7 @@
    "5B": 0,
    "6": 0
   },
-  "won": 2263224
+  "won": 1810578,
+  "gross": 2263224
  }
 }

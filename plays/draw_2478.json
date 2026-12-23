@@ -7,7 +7,11 @@
  "max_shared": 1,
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
+ "purchased_at": "2026-12-23",
+ "order": "8683856",
+ "bought_via": "chrome (user pressed BUY)",
+ "evidence": "cart emptied and lldj balance fell 3,653,744 -> 1,453,744 LBP (= 22 x 100,000, Zeed off); order 8683856 in Account History",
  "methods": [
   "longrun",
   "trend",

@@ -175,13 +175,18 @@ def ticket_value(draws, jackpots, recent=50):
     p3 = L.p_match(3)
     era = [d for d in draws if d["tiers"].get("5", {}).get("prize") == 400_000][-recent:]
     tickets = np.array([d["tiers"]["5"]["winners"] / p3 for d in era])  # 3-match winners -> sales
-    small = np.array([sum(d["tiers"].get(t, {}).get("total", 0) for t in "2345") for d in era]) / tickets
+
+    def paid_total(tier):  # what lldj pays out for a tier: prizes above 400,000 minus 20%
+        p = tier.get("prize", 0)
+        return tier.get("total", 0) * (L.paid(p) / p if p else 1)
+
+    small = np.array([sum(paid_total(d["tiers"].get(t, {})) for t in "2345") for d in era]) / tickets
     lam = float(np.median(tickets)) * P6  # expected other jackpot winners
     share = (1 - math.exp(-lam)) / lam
     won = [d["tiers"]["1"]["total"] for d in draws if d["tiers"].get("5", {}).get("prize") == 400_000
            and d["tiers"].get("1", {}).get("winners", 0) > 0]
-    rows = [(j, float(small.mean()) + j * P6 * share) for j in jackpots]
-    breakeven = (100_000 - float(small.mean())) / (P6 * share)
+    rows = [(j, float(small.mean()) + L.paid(j) * P6 * share) for j in jackpots]
+    breakeven = (100_000 - float(small.mean())) / (P6 * share * (1 - L.PRIZE_CUT))
     return rows, float(small.mean()), float(np.median(tickets)), breakeven, won
 
 
@@ -230,7 +235,9 @@ def main():
     rows, small, tickets, breakeven, won = ticket_value(draws, jp)
     part3 = ["## 3. What one 100,000 LBP ticket is worth (average payback)\n",
              f"Prizes 2-5 pay back {small:,.0f} LBP per ticket on average (last 50 draws, about "
-             f"{tickets:,.0f} tickets sold per draw). The jackpot adds its size / 5,245,786, less sharing.\n",
+             f"{tickets:,.0f} tickets sold per draw). The jackpot adds its size / 5,245,786, less sharing. "
+             f"All counted as paid: prizes above {L.CUT_ABOVE:,} LBP minus {L.PRIZE_CUT:.0%} (seen in the "
+             "account history), the 400,000 3-match prize in full.\n",
              "| Jackpot (LBP) | Value of a ticket | Average loss |", "|---|---|---|"]
     part3 += [f"| {j / 1e9:,.0f} billion{' (next draw)' if a.jackpot and j == a.jackpot else ''} | {v:,.0f} | "
               f"{100 * (1 - v / 100_000):.0f}% |" for j, v in rows]

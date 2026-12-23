@@ -70,14 +70,14 @@ Methods beyond luck: none.
 
 ## 3. What one 100,000 LBP ticket is worth (average payback)
 
-Prizes 2-5 pay back 26,624 LBP per ticket on average (last 50 draws, about 562,251 tickets sold per draw). The jackpot adds its size / 5,245,786, less sharing.
+Prizes 2-5 pay back 23,477 LBP per ticket on average (last 50 draws, about 562,251 tickets sold per draw). The jackpot adds its size / 5,245,786, less sharing. All counted as paid: prizes above 400,000 LBP minus 20% (seen in the account history), the 400,000 3-match prize in full.
 
 | Jackpot (LBP) | Value of a ticket | Average loss |
 |---|---|---|
-| 100 billion | 44,701 | 55% |
-| 111 billion (next draw) | 46,690 | 53% |
-| 250 billion | 71,816 | 28% |
-| 500 billion | 117,009 | -17% |
+| 100 billion | 37,939 | 62% |
+| 111 billion (next draw) | 39,529 | 60% |
+| 250 billion | 59,631 | 40% |
+| 500 billion | 95,785 | 4% |
 
-Break-even jackpot: about 406 billion LBP. Jackpots won at the 400,000 3-match prize: 20, largest 252 billion, median 96 billion.
+Break-even jackpot: about 529 billion LBP. Jackpots won at the 400,000 3-match prize: 20, largest 252 billion, median 96 billion.
 

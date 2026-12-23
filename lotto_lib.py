@@ -12,6 +12,16 @@ DATA = Path(__file__).parent / "data" / "draws.json"
 TOTAL_COMBOS = math.comb(N, K)
 
 
+# What lldj actually pays: prizes above 400,000 LBP minus 20%, the 400,000 3-match prize in full.
+# Seen in the online account's history: draw 2477's 4-match (2,263,224) was credited as 1,810,578,
+# draw 2476's (2,511,229) as 2,008,983, while 3-match prizes came in at 400,000.
+PRIZE_CUT, CUT_ABOVE = 0.20, 400_000
+
+
+def paid(prize: float) -> float:
+    return prize if prize <= CUT_ABOVE else prize * (1 - PRIZE_CUT)
+
+
 def load_draws():
     return json.loads(DATA.read_text())
 
