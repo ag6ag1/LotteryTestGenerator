@@ -15,6 +15,7 @@ Usage: python patterns.py [--sims 300] [--start 500] [--jackpot 105e9]   -> repo
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import time
@@ -189,7 +190,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sims", type=int, default=300)
     ap.add_argument("--start", type=int, default=500)
-    ap.add_argument("--jackpot", type=float, default=None, help="tonight's estimated jackpot in LBP")
+    ap.add_argument("--jackpot", type=float, default=None, help="the next draw's estimated jackpot in LBP")
     a = ap.parse_args()
     draws = L.load_draws()
     t0 = time.time()
@@ -218,6 +219,9 @@ def main():
     part2 += [f"| {n} | {m:.3f} | {z:+.2f} | {100 * r3:.2f}% | {h1:.3f} | {h2:.3f} |" for n, m, z, r3, h1, h2, _ in wf]
     best = [n for n, _, z, *_ in wf if abs(z) > z_star]
     part2.append(f"\nMethods beyond luck: {', '.join(best) if best else 'none'}.\n")
+    (ROOT / "reports" / "replay.json").write_text(json.dumps(  # all_methods.py --max-shared takes turns in this order
+        {"last_draw": draws[-1]["draw"], "start": a.start,
+         "z": {n: round(z, 3) for n, _, z, *_ in wf if n != "random (control)"}}, indent=1))
     md += part2
     print("\n".join(part2))
     print(f"[part 2 took {time.time() - t1:.0f}s]")
@@ -228,7 +232,7 @@ def main():
              f"Prizes 2-5 pay back {small:,.0f} LBP per ticket on average (last 50 draws, about "
              f"{tickets:,.0f} tickets sold per draw). The jackpot adds its size / 5,245,786, less sharing.\n",
              "| Jackpot (LBP) | Value of a ticket | Average loss |", "|---|---|---|"]
-    part3 += [f"| {j / 1e9:,.0f} billion{' (tonight)' if a.jackpot and j == a.jackpot else ''} | {v:,.0f} | "
+    part3 += [f"| {j / 1e9:,.0f} billion{' (next draw)' if a.jackpot and j == a.jackpot else ''} | {v:,.0f} | "
               f"{100 * (1 - v / 100_000):.0f}% |" for j, v in rows]
     part3.append(f"\nBreak-even jackpot: about {breakeven / 1e9:,.0f} billion LBP. Jackpots won at the 400,000 "
                  f"3-match prize: {len(won)}, largest {max(won) / 1e9:,.0f} billion, median "

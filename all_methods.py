@@ -26,9 +26,20 @@ New set (added 2026-12-21, walk-forward tested in patterns.py):
   weekday        drawn most often on the same day (Monday or Thursday) as the next draw
   positional     most frequent number in each place (lowest .. highest) in the last 200 draws
 
+One spread-out set (--max-shared K): the methods take turns in the order of the last replay
+(reports/replay.json, written by patterns.py), and no two tickets of the set share more than K
+numbers. Each method walks down its own ranking and skips only the numbers that would break the
+rule, so its ticket keeps its top numbers wherever possible. The less tickets share, the fewer
+win on the same draw and the more draws give at least one prize (the average win stays the same).
+22 tickets, one per method, chance of at least one prize: 53% with K = 1, 47% with K = 2, 41% with
+every method's plain first ticket, 48% for 22 random tickets. auto tries starting at K = 0..3,
+loosens K only when no method has room left, and keeps the set with the best chance.
+
 Usage:
   python all_methods.py                     2 tickets per classic algorithm, print only
   python all_methods.py 2 --set new --save  2 per new algorithm -> plays/draw_<next>.json
+  python all_methods.py 1 --set all --max-shared 2 --save   one per method, spread out
+  python all_methods.py 2 --set all --max-shared 2 --limit 4   the first 4 of that order
   (--set classic | new | all)
 """
 from __future__ import annotations
@@ -79,6 +90,7 @@ class Data:
                 last[x] = i
         self.gap = {x: len(draws) - last[x] for x in L.NUMS}  # 1 = drawn in the last draw
         self._combos = self._pop = self._pairs = None
+        self.cache = {}  # grid scores of the grid-scoring algorithms, computed once
 
     @property
     def pop(self):
@@ -102,8 +114,15 @@ class Data:
         return self._combos
 
 
+class Ranked(list):
+    """Tickets cut from one ranking of all 42 numbers; .order keeps that ranking, best first."""
+    order: list = []
+
+
 def chunks(order, n):
-    return [sorted(order[i * 6:(i + 1) * 6]) for i in range(n) if len(order) >= (i + 1) * 6]
+    out = Ranked(sorted(order[i * 6:(i + 1) * 6]) for i in range(n) if len(order) >= (i + 1) * 6)
+    out.order = list(order)
+    return out
 
 
 def rank_hot(D, w):
@@ -130,7 +149,9 @@ def overdue(D, n):
 
 def hot_cold_mix(D, n):
     h, c = rank_hot(D, 50), rank_cold(D, 50)
-    return [sorted(h[3 * i:3 * i + 3] + c[3 * i:3 * i + 3]) for i in range(min(n, 7))]
+    out = Ranked(sorted(h[3 * i:3 * i + 3] + c[3 * i:3 * i + 3]) for i in range(min(n, 7)))
+    out.order = list(dict.fromkeys(x for hc in zip(h, c) for x in hc))  # hottest, coldest, 2nd hottest, ...
+    return out
 
 
 def repeaters(D, n):
@@ -165,6 +186,8 @@ def pairs(D, n, window=300):
             break
         used |= set(g)
         out.append(sorted(g))
+    out = Ranked(out)
+    out.order = list(dict.fromkeys(x for p in order for x in p))  # numbers by their best pair
     return out
 
 
@@ -265,6 +288,9 @@ def positional(D, n, window=200):
             break
         out.append(g)
         used |= set(g)
+    out = Ranked(out)
+    best = {v: max(p[v] for p in pos) for v in L.NUMS}  # how often it held its favourite place
+    out.order = sorted(L.NUMS, key=lambda v: (-best[v], v))
     return out
 
 
@@ -297,27 +323,32 @@ def pattern_free(c):
             & (distinct(c % 10) >= 5) & (distinct(gaps) >= 3))
 
 
-def anti_popular(D, n):
-    c, _ = D.combos
-    popv = np.array([0.0] + [D.pop[x] for x in L.NUMS])
-    score = sum(popv[c[:, j]] for j in range(6))
-    return best_disjoint(D, score, pattern_free(c), n, lowest=True)
+def anti_popular(D, n, allowed=None):
+    if "anti_popular" not in D.cache:
+        c, _ = D.combos
+        popv = np.array([0.0] + [D.pop[x] for x in L.NUMS])
+        D.cache["anti_popular"] = (sum(popv[c[:, j]] for j in range(6)), pattern_free(c))
+    score, ok = D.cache["anti_popular"]
+    return best_disjoint(D, score, ok if allowed is None else ok & allowed, n, lowest=True)
 
 
-def video_filters(D, n):
-    c, cm = D.combos
-    ok, _, _ = V.build_pool(D.draws, c, cm, verbose=False)
-    past = np.array([sorted(d["main"]) for d in D.draws[1:]])
-    prev = np.array([sorted(d["main"]) for d in D.draws[:-1]])
-    fp, fc = V.features(past, prev), V.features(c)
-    fc["overlap_last"] = np.isin(c, D.draws[-1]["main"]).sum(1)
-    score = np.zeros(len(c))
-    for name in [*V.STAGE1, *V.STAGE2]:  # log-share of real draws with the same value, per filter
-        counts = np.bincount(fp[name], minlength=300).astype(float)
-        if name == "sum":  # each exact sum is rare: smooth over +-5
-            counts = np.convolve(counts, np.ones(11) / 11, mode="same")
-        score += np.log(((counts + 0.5) / (counts + 0.5).sum())[fc[name]])
-    return best_disjoint(D, score, ok, n)
+def video_filters(D, n, allowed=None):
+    if "video_filters" not in D.cache:
+        c, cm = D.combos
+        ok, _, _ = V.build_pool(D.draws, c, cm, verbose=False)
+        past = np.array([sorted(d["main"]) for d in D.draws[1:]])
+        prev = np.array([sorted(d["main"]) for d in D.draws[:-1]])
+        fp, fc = V.features(past, prev), V.features(c)
+        fc["overlap_last"] = np.isin(c, D.draws[-1]["main"]).sum(1)
+        score = np.zeros(len(c))
+        for name in [*V.STAGE1, *V.STAGE2]:  # log-share of real draws with the same value, per filter
+            counts = np.bincount(fp[name], minlength=300).astype(float)
+            if name == "sum":  # each exact sum is rare: smooth over +-5
+                counts = np.convolve(counts, np.ones(11) / 11, mode="same")
+            score += np.log(((counts + 0.5) / (counts + 0.5).sum())[fc[name]])
+        D.cache["video_filters"] = (score, ok)
+    score, ok = D.cache["video_filters"]
+    return best_disjoint(D, score, ok if allowed is None else ok & allowed, n)
 
 
 CLASSIC = {
@@ -351,10 +382,109 @@ SETS = {"classic": CLASSIC, "new": NEW, "all": ALGOS}
 GRID_SCORING = {"anti_popular", "video_filters"}  # score all 5.2M grids: too slow to replay per draw
 
 
+# ---------------- one set in which no two tickets share more than K numbers ----------------
+def shares_ok(g, chosen, k):
+    return all(len(set(g) & set(t)) <= k for t in chosen)
+
+
+def fit_ranking(order, chosen, k, limit=50_000):
+    """The best-ranked 6 numbers of `order` that share at most k numbers with every chosen ticket.
+    Depth-first in rank order, so the ticket keeps the method's top numbers wherever it can."""
+    sets = [set(t) for t in chosen]
+    shared, pick, nodes = [0] * len(sets), [], 0
+
+    def go(start):
+        nonlocal nodes
+        if len(pick) == 6:
+            return True
+        for i in range(start, len(order) - (5 - len(pick))):
+            nodes += 1
+            if nodes > limit:
+                return False
+            hit = [j for j, s in enumerate(sets) if order[i] in s]
+            if any(shared[j] >= k for j in hit):
+                continue
+            for j in hit:
+                shared[j] += 1
+            pick.append(order[i])
+            if go(i + 1):
+                return True
+            pick.pop()
+            for j in hit:
+                shared[j] -= 1
+        return False
+
+    return sorted(pick) if go(0) else None
+
+
+def fit_mask(D, chosen, k):
+    """Which of all 5.2M grids share at most k numbers with every chosen ticket."""
+    _, cm = D.combos
+    ok = np.ones(len(cm), bool)
+    for t in chosen:
+        ok &= np.bitwise_count(cm & np.uint64(sum(1 << x for x in t))) <= k
+    return ok
+
+
+def replay_order(names):
+    """Methods in the order of the last replay (reports/replay.json from patterns.py, best first).
+    The grid-scoring ones go last: they search all grids, so they can always fit the gaps."""
+    f = ROOT / "reports" / "replay.json"
+    z = json.loads(f.read_text())["z"] if f.exists() else {}
+    ranked = sorted((m for m in names if m not in GRID_SCORING), key=lambda m: -z.get(m, -99.0))
+    return ranked + [m for m in names if m in GRID_SCORING]
+
+
+def fitted_ticket(D, name, chosen, k):
+    """Method `name`'s best ticket sharing at most k numbers with every chosen one (None if none)."""
+    algo = ALGOS[name][0]
+    if name in GRID_SCORING:
+        got = algo(D, 1, allowed=fit_mask(D, chosen, k))
+        return (got[0], "its best grid that fits") if got else (None, None)
+    tickets = algo(D, 7)
+    if isinstance(tickets, Ranked):
+        g = fit_ranking(tickets.order, chosen, k)
+        return g, g and "its numbers ranked " + " ".join(
+            str(tickets.order.index(x) + 1) for x in sorted(g, key=tickets.order.index))
+    fits = [t for t in tickets if shares_ok(t, chosen, k)]  # no ranking to walk: its first ticket that fits
+    return (fits[0], f"its ticket {tickets.index(fits[0]) + 1}") if fits else (None, None)
+
+
+def spread_set(D, names, per_method, k, limit=None, relax=False):
+    """Methods take turns, one ticket each per round, up to per_method each and `limit` in all,
+    so that no two tickets of the whole set share more than k numbers. With relax, when no method
+    can add a ticket any more, k goes up by one and the turns go on. Returns the tickets, their
+    methods, which of the method's own picks each used, the methods left short, and the final k."""
+    want = min(limit or 10 ** 6, per_method * len(names))
+    grids, labels, notes, count = [], [], [], Counter()
+    while len(grids) < want:
+        added = False
+        for name in names:
+            if len(grids) >= want or count[name] >= per_method:
+                continue
+            g, note = fitted_ticket(D, name, grids, k)
+            if g:
+                grids.append(g)
+                labels.append(name)
+                notes.append(note)
+                count[name] += 1
+                added = True
+        if not added:
+            if not relax or k >= 5:
+                break
+            k += 1
+    short = [m for m in names if count[m] < per_method] if len(grids) < want else []
+    return grids, labels, notes, short, k
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("per_method", type=int, nargs="?", default=2)
     ap.add_argument("--set", choices=list(SETS), default="classic")
+    ap.add_argument("--max-shared", default=None, metavar="K", choices=["auto", "0", "1", "2", "3", "4", "5"],
+                    help="no two tickets of the set share more than K numbers; auto = try 0-3 and keep "
+                         "the full set with the best chance of a prize")
+    ap.add_argument("--limit", type=int, default=None, metavar="N", help="with --max-shared: stop at N tickets")
     ap.add_argument("--save", action="store_true")
     a = ap.parse_args()
 
@@ -364,7 +494,26 @@ def main():
     grids, labels = [], []
     print(f"Data: {len(draws)} draws, last #{draws[-1]['draw']} {draws[-1]['date']}: "
           f"{draws[-1]['main']} + {draws[-1]['bonus']}; next #{nxt} on {D.target:%A %d %b %Y}\n")
-    for name, (algo, rule) in SETS[a.set].items():
+    c, _ = D.combos
+    if a.max_shared is not None:
+        names = replay_order(list(SETS[a.set]))
+        want = min(a.limit or 10 ** 6, a.per_method * len(names))
+        auto, best = a.max_shared == "auto", None
+        for k in (range(4) if auto else [int(a.max_shared)]):  # auto: start at k, loosen only when stuck
+            g, l, nt, short, k_end = spread_set(D, names, a.per_method, k, a.limit, relax=auto)
+            p = chance(g, c) if g else 0.0
+            if auto:
+                print(f"   start at most {k} shared{f' (then {k_end} when out of room)' if k_end > k else ''}: "
+                      f"{len(g)}/{want} tickets, chance of a prize {100 * p:.1f}%")
+            if best is None or (len(g), p) > (len(best[2]), best[0]):
+                best = (p, k_end, g, l, nt, short)
+        _, a.max_shared, grids, labels, notes, short = best
+        print(f"Methods take turns in replay order; no two tickets share more than {a.max_shared} numbers.")
+        for i, (g, name, note) in enumerate(zip(grids, labels, notes), 1):
+            print(f"   {i:2d}. {' '.join(f'{x:2d}' for x in g)}   {name:14s} {note}")
+        if short:
+            print(f"   no room left for more tickets from: {', '.join(short)}")
+    for name, (algo, rule) in (SETS[a.set].items() if a.max_shared is None else ()):
         print(f"{name:14s} {rule}")
         got = 0
         for g in algo(D, a.per_method + 3):  # spares, in case a ticket repeats another algorithm's
@@ -380,12 +529,13 @@ def main():
         if got < a.per_method:
             print(f"   only {got} ticket(s) possible")
 
-    c, _ = D.combos
     p3 = sum(L.p_match(k) for k in range(3, 7))
+    most = max((len(set(g) & set(h)) for i, g in enumerate(grids) for h in grids[i + 1:]), default=0)
     print(f"\nDraw #{nxt}: {len(grids)} tickets = {len(grids) * 100_000:,} LBP (Zeed off), "
-          f"{len({x for g in grids for x in g})}/42 numbers used")
+          f"{len({x for g in grids for x in g})}/42 numbers used, at most {most} shared by two tickets")
     print(f"Chance at least one ticket gets 3+: {100 * chance(grids, c):.1f}% "
-          f"({len(grids)} random tickets: {100 * (1 - (1 - p3) ** len(grids)):.1f}%)")
+          f"({len(grids)} random tickets: {100 * (1 - (1 - p3) ** len(grids)):.1f}%); "
+          f"4+: {100 * chance(grids, c, 4):.2f}%; all 6: 1 in {round(L.TOTAL_COMBOS / len(grids)):,}")
 
     if a.save:
         out = ROOT / "plays" / f"draw_{nxt}.json"
@@ -394,6 +544,7 @@ def main():
         out.write_text(json.dumps({
             "draw": nxt, "created": datetime.now().isoformat(timespec="seconds"),
             "strategy": f"all_methods:{a.set}", "per_method": a.per_method, "random": False,
+            **({"max_shared": a.max_shared} if a.max_shared is not None else {}),
             "price_per_grid": 100000, "zeed": False, "purchased": False,
             "methods": labels, "grids": grids}, indent=1))
         print(f"saved -> {out}")

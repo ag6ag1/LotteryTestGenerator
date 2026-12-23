@@ -108,8 +108,11 @@ def next_play() -> tuple[Path, dict | None]:
     return f, (json.loads(f.read_text()) if f.exists() else None)
 
 
-def fmt_grids(grids) -> str:
-    return "\n".join(f"{i:>2}. " + " ".join(f"{x:>2}" for x in g) for i, g in enumerate(grids, 1))
+def fmt_grids(grids, methods=None) -> str:
+    """One ticket per line; with the method that picked it when the play file has them."""
+    names = methods if methods and len(methods) == len(grids) else [""] * len(grids)
+    return "\n".join(f"{i:>2}. " + " ".join(f"{x:>2}" for x in g) + (f"  {m}" if m else "")
+                     for i, (g, m) in enumerate(zip(grids, names), 1))
 
 
 def grids_id(play) -> str:
@@ -161,12 +164,16 @@ def cmd_prepare(chat, arg):
                 return send(chat, "Use /prepare 4 (a number) or /prepare all")
         if not 1 <= n <= 300:
             return send(chat, f"{n} grids? Choose between 1 and 300.")
-        overlap = "1" if n <= 40 else "2"
-        code, out = run(["generate.py", str(n), "--save", "--max-overlap", overlap], PROJECT, timeout=300)
+        # the methods' own tickets (none random), best replay first, spread out so that as many
+        # draws as possible give at least one prize (all_methods.py picks how much they may share)
+        code, out = run(["all_methods.py", str(n // 22 + 2), "--set", "all", "--max-shared", "auto",
+                         "--limit", str(n), "--save"], PROJECT, timeout=600)
         if code:
-            return send(chat, "generate.py failed:\n" + out[-1500:])
+            return send(chat, "all_methods.py failed:\n" + out[-1500:])
     f, play = next_play()
-    send(chat, f"Draw {play['draw']}: {n} grids prepared, {n * PRICE:,} LBP (Zeed off).\n\n{fmt_grids(play['grids'])}",
+    k = len(play["grids"])
+    send(chat, f"Draw {play['draw']}: {k} tickets from the methods (none random), {k * PRICE:,} LBP (Zeed off)."
+               f"\n\n{fmt_grids(play['grids'], play.get('methods'))}",
          M.confirm_buttons(f"/buyask", "🛒 Buy these"))
 
 
@@ -175,7 +182,8 @@ def cmd_grids(chat, _):
     if not play:
         return send(chat, "No grids prepared for the next draw. Use /prepare 4")
     status = "BOUGHT" if play.get("purchased") else "not bought yet"
-    send(chat, f"Draw {play['draw']} – {len(play['grids'])} grids – {status}\n\n{fmt_grids(play['grids'])}")
+    send(chat, f"Draw {play['draw']} – {len(play['grids'])} grids – {status}\n\n"
+               f"{fmt_grids(play['grids'], play.get('methods'))}")
 
 
 def cmd_buy(chat, _):
@@ -186,7 +194,8 @@ def cmd_buy(chat, _):
     if play.get("purchased"):
         return send(chat, f"Draw {play['draw']} is already bought.")
     n = len(play["grids"])
-    send(chat, f"Buy {n} grids for draw {play['draw']}?\nTotal {n * PRICE:,} LBP, Zeed off.\n\n{fmt_grids(play['grids'])}",
+    send(chat, f"Buy {n} grids for draw {play['draw']}?\nTotal {n * PRICE:,} LBP, Zeed off.\n\n"
+               f"{fmt_grids(play['grids'], play.get('methods'))}",
          M.confirm_buttons(f"/buyconfirm {play['draw']} {n} {grids_id(play)}", "✅ Confirm – buy"))
 
 
