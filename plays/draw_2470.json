@@ -816,7 +816,8 @@
    "5B": 0,
    "6": 0
   },
-  "won": 400000
+  "won": 400000,
+  "gross": 400000
  },
  "balance_before": 9967182,
  "balance_after_purchase": 67182,
