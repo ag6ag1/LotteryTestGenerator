@@ -13,8 +13,8 @@ chats = [c for c in B.ALLOWED if str(c).endswith(sys.argv[1])]
 if not B.TOKEN or len(chats) != 1:
     sys.exit(f"Need a token and exactly one matching allowed chat in bot/.env (found {len(chats)}).")
 _, play = B.next_play()
-if not play or play.get("purchased"):
-    sys.exit("No unbought grids prepared for the next draw.")
+if not play or play.get("purchased") or play.get("buy_pressed"):
+    sys.exit("No unbought grids prepared for the next draw (or BUY was pressed for them and never confirmed).")
 
 sent = []
 real_tg = B.tg

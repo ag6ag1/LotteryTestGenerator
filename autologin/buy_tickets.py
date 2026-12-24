@@ -2,6 +2,7 @@
 
 Safety checks before anything is bought:
   * the play file must be for the NEXT draw and not already purchased
+  * BUY is never pressed twice for the same file: if the first time couldn't be confirmed, it stops (--retry)
   * the cart must start empty; Zeed is always unticked
   * every grid in the cart is compared with the file (no missing / extra / duplicate grids)
   * total must equal grids x 100,000 LBP, fit the balance, and stay under MAX_SPEND_LBP (.env)
@@ -12,6 +13,8 @@ Usage:
   python buy_tickets.py               fill, verify, ask you to type BUY, then buy
   python buy_tickets.py --yes         same without the question (scheduled runs)
   python buy_tickets.py --file ..\\plays\\draw_2471.json
+  python buy_tickets.py --retry       BUY was pressed but never confirmed, and Account History on the
+                                      site shows that the order isn't there
 """
 from __future__ import annotations
 
@@ -37,6 +40,10 @@ def pick_play_file(explicit: str | None) -> Path:
     if not files:
         raise SystemExit("No plays/draw_*.json yet. Generate grids first: python generate.py 4 --save")
     return files[-1]
+
+
+def save_play(path: Path, play: dict):
+    path.write_text(json.dumps(play, indent=1))
 
 
 def js_click_numbers(driver, grid):
@@ -77,6 +84,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--show", action="store_true", help="visible browser (default for dry-run / interactive)")
+    ap.add_argument("--retry", action="store_true", help="buy although BUY was pressed before (check Account History first)")
     a = ap.parse_args()
 
     cfg = lldj.load_cfg()
@@ -94,6 +102,9 @@ def main():
                          "Generate new grids: python generate.py N --save")
     if play.get("purchased"):
         raise SystemExit(f"{play_path.name} is already marked as purchased.")
+    if play.get("buy_pressed") and not a.retry:
+        raise SystemExit(f"BUY was already pressed for {play_path.name} ({play['buy_pressed']}) but never confirmed, so "
+                         "it may be bought. Look in Account History on lldj.com; if the order isn't there, add --retry.")
     if len({tuple(g) for g in grids}) != len(grids):
         raise SystemExit("The play file contains duplicate grids.")
     if max_spend and cost > max_spend:
@@ -142,8 +153,13 @@ def main():
             if input(f"Type BUY to spend {cost:,} LBP on {len(grids)} grids: ").strip() != "BUY":
                 raise SystemExit("Not confirmed - nothing bought (cart left as is).")
 
-        # 5. buy and check the balance dropped by the cost
+        # 5. buy and check the balance dropped by the cost. The file says BUY was pressed until that check passes:
+        # whatever goes wrong in between, the order may exist and must not be sent a second time.
+        play["buy_pressed"] = datetime.now().isoformat(timespec="seconds")
+        save_play(play_path, play)
         if not click_visible_text(driver, ["BUY"]):
+            del play["buy_pressed"]
+            save_play(play_path, play)
             raise SystemExit("BUY button not found - nothing bought.")
         time.sleep(3)
         click_visible_text(driver, ["CONFIRM", "OK", "YES"])  # in case the site asks again
@@ -156,9 +172,10 @@ def main():
         if after is None or balance - after < cost:
             raise SystemExit(f"Couldn't confirm the purchase (balance before {balance:,}, after {after}). "
                              "Check 'Account History' on the site before running again.")
+        del play["buy_pressed"]
         play.update({"purchased": True, "purchased_at": datetime.now().isoformat(timespec="seconds"),
                      "balance_before": balance, "balance_after": after})
-        play_path.write_text(json.dumps(play, indent=1))
+        save_play(play_path, play)
         print(f"Bought {len(grids)} grids for draw {play['draw']}. Balance {balance:,} -> {after:,} LBP. "
               f"Saved {play_path.name}, screenshot {shot.name}")
     finally:

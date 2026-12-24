@@ -49,7 +49,8 @@ Both use this folder's `.env` and `chrome-profile\`, and sign in through `login.
 | `buy_tickets.bat --dry-run` | Fills the cart with the newest `..\plays\draw_<next>.json`, unticks Zeed, checks every grid and the total, stops before BUY. |
 | `buy_tickets.bat` | Same, then asks you to type **BUY**, buys, checks the balance dropped by the right amount, marks the play file `purchased: true` and saves a screenshot. |
 | `python buy_tickets.py --yes` | No question, for a scheduled task. Capped by `MAX_SPEND_LBP` in `.env`. |
+| `python buy_tickets.py --retry` | For when BUY was pressed but never confirmed, and Account History shows that the order isn't there. |
 
-It refuses to buy if: the play file isn't for the next draw or is already bought, the cart isn't empty, any grid is missing/extra/duplicated, the total isn't grids × 100,000, the balance is too low, or the cost is over `MAX_SPEND_LBP`.
+It refuses to buy if: the play file isn't for the next draw or is already bought, BUY was already pressed for it without a confirmation (`buy_pressed` in the play file), the cart isn't empty, any grid is missing/extra/duplicated, the total isn't grids × 100,000, the balance is too low, or the cost is over `MAX_SPEND_LBP`.
 
 Typical round: `python ..\generate.py 99 --max-overlap 2 --save` → `buy_tickets.bat` → after the draw `python ..\check_plays.py`.

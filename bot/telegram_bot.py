@@ -50,6 +50,7 @@ TOKEN = CFG.get("TELEGRAM_TOKEN", "")
 ALLOWED = {int(x) for x in CFG.get("ALLOWED_CHAT_IDS", "").replace(" ", "").split(",") if x.lstrip("-").isdigit()}
 API = f"https://api.telegram.org/bot{TOKEN}/"
 STATE = HERE / "state.json"
+STATE_LOCK = threading.Lock()
 JOB = threading.Lock()  # one script at a time (prepare / buy / balance)
 
 
@@ -81,10 +82,13 @@ def tg(method: str, **params):
     return out
 
 
-def send(chat, text, markup=None):
+def send(chat, text, markup=None) -> bool:
+    """True when Telegram took the whole message."""
+    ok = True
     for k in range(0, max(len(text), 1), 3900):
-        tg("sendMessage", chat_id=chat, text=text[k:k + 3900],
-           **({"reply_markup": markup} if markup and k + 3900 >= len(text) else {}))
+        ok = bool(tg("sendMessage", chat_id=chat, text=text[k:k + 3900],
+                     **({"reply_markup": markup} if markup and k + 3900 >= len(text) else {}))) and ok
+    return ok
 
 
 # ---------------- helpers ----------------
@@ -124,8 +128,9 @@ def load_state() -> dict:
     return json.loads(STATE.read_text()) if STATE.exists() else {}
 
 
-def save_state(s: dict):
-    STATE.write_text(json.dumps(s))
+def update_state(**changes):
+    with STATE_LOCK:  # the main loop and the watcher both write this file
+        STATE.write_text(json.dumps({**load_state(), **changes}))
 
 
 # ---------------- commands ----------------
@@ -152,6 +157,8 @@ def cmd_prepare(chat, arg):
         f, play = next_play()
         if play and play.get("purchased"):
             return send(chat, f"Draw {play['draw']} is already bought ({len(play['grids'])} grids). Nothing changed.")
+        if play and play.get("buy_pressed"):
+            return ask_if_bought(chat, play)
         if arg.strip().lower() == "all":
             code, out = run(["balance.py"], AUTOLOGIN, timeout=180)
             if code:
@@ -181,7 +188,8 @@ def cmd_grids(chat, _):
     f, play = next_play()
     if not play:
         return send(chat, "No grids prepared for the next draw. Use /prepare 4")
-    status = "BOUGHT" if play.get("purchased") else "not bought yet"
+    status = ("BOUGHT" if play.get("purchased") else
+              "BUY was pressed but not confirmed (send /buy)" if play.get("buy_pressed") else "not bought yet")
     send(chat, f"Draw {play['draw']} – {len(play['grids'])} grids – {status}\n\n"
                f"{fmt_grids(play['grids'], play.get('methods'))}")
 
@@ -193,6 +201,8 @@ def cmd_buy(chat, _):
         return send(chat, "No grids prepared for the next draw. Use /prepare 4 first.")
     if play.get("purchased"):
         return send(chat, f"Draw {play['draw']} is already bought.")
+    if play.get("buy_pressed"):
+        return ask_if_bought(chat, play)
     n = len(play["grids"])
     send(chat, f"Buy {n} grids for draw {play['draw']}?\nTotal {n * PRICE:,} LBP, Zeed off.\n\n"
                f"{fmt_grids(play['grids'], play.get('methods'))}",
@@ -218,6 +228,10 @@ def cmd_buyconfirm(chat, arg):
     finally:
         JOB.release()
     tail = "\n".join(out.splitlines()[-6:])
+    play = json.loads(f.read_text())
+    if code and play.get("buy_pressed"):  # it failed after pressing BUY, so the order may exist
+        print(f"{stamp()} purchase not confirmed: {tail}")
+        return ask_if_bought(chat, play)
     send(chat, ("✅ " if code == 0 else "⚠️ Not bought. ") + tail)
     shot = f.with_suffix(".png")
     if code == 0 and shot.exists():
@@ -231,6 +245,34 @@ def cmd_buyconfirm(chat, arg):
             urllib.request.urlopen(req, timeout=60).read()
         except Exception as e:
             print("sendPhoto failed:", e)
+
+
+def ask_if_bought(chat, play):
+    """BUY was pressed but never confirmed. Only Account History can tell, so nothing is bought until it's settled."""
+    n, d = len(play["grids"]), play["draw"]
+    send(chat, f"⚠️ I'm not sure your {n} tickets for draw {d} were bought. BUY was pressed at "
+               f"{play['buy_pressed'][:16].replace('T', ' ')}, but lldj didn't confirm it.\n\n"
+               f"Look in Account History on lldj.com: is there an order for {n * PRICE:,} LBP from then?",
+         {"inline_keyboard": [[{"text": "✅ Yes, it's there", "callback_data": f"/settle {d} yes"},
+                               {"text": "❌ No, it isn't", "callback_data": f"/settle {d} no"}]]})
+
+
+def cmd_settle(chat, arg):
+    """The answer to ask_if_bought."""
+    draw, _, answer = arg.strip().partition(" ")
+    if not draw.isdigit() or answer not in ("yes", "no"):
+        return send(chat, "Use the buttons under the question. /buy shows it again.")
+    f = PLAYS / f"draw_{draw}.json"
+    with JOB:
+        play = json.loads(f.read_text()) if f.exists() else {}
+        if not play.get("buy_pressed"):
+            return send(chat, "That question is already settled.")
+        pressed = play.pop("buy_pressed")
+        if answer == "yes":
+            play.update(purchased=True, purchased_at=pressed, bought_via="telegram bot (order seen in Account History)")
+        f.write_text(json.dumps(play, indent=1))
+    send(chat, f"✅ Draw {draw} is marked as bought." if answer == "yes" else
+               f"OK, draw {draw} is marked as not bought. Send /buy to try again.")
 
 
 def ledger_rows() -> list[str]:
@@ -254,7 +296,7 @@ def cmd_ledger(chat, _):
 
 COMMANDS = {"/start": cmd_menu, "/menu": cmd_menu, "/help": cmd_help, "/balance": cmd_balance,
             "/prepare": cmd_prepare, "/grids": cmd_grids, "/buy": cmd_buy, "/buyask": cmd_buy,
-            "/buyconfirm": cmd_buyconfirm, "/results": cmd_results, "/ledger": cmd_ledger}
+            "/buyconfirm": cmd_buyconfirm, "/settle": cmd_settle, "/results": cmd_results, "/ledger": cmd_ledger}
 
 
 def dispatch(chat, text):
@@ -293,22 +335,34 @@ def result_message(n: int) -> str:
     return msg + "\n\nNext draw: /prepare 4 makes 4 new tickets, then /buy"
 
 
+def unannounced() -> list[int]:
+    """Saved draws whose result wasn't sent yet, 5 at most. /results, /prepare or a run on the laptop can save
+    a draw before the watcher sees it, so "is there a new one on lldj?" isn't enough."""
+    n, done = last_draw(), load_state().get("announced")
+    return [n] if done is None else list(range(max(done, n - 5) + 1, n + 1))
+
+
+def announce_results():
+    if fetch_draws.fetch(last_draw() + 1) or unannounced():
+        with JOB:
+            code, out = run(["check_plays.py"], PROJECT)  # saves new draws first, then scores the tickets
+        if code:
+            raise RuntimeError("check_plays.py failed: " + out[-300:])
+    for n in unannounced():
+        msg, buttons = result_message(n), M.keyboard("tickets")[1]
+        # tried twice, because the laptop's line to Telegram often drops
+        if not any([send(chat, msg, buttons) or send(chat, msg, buttons) for chat in ALLOWED]):
+            return  # nobody got it: again at the next check
+        update_state(announced=n)
+
+
 def watcher():
     while True:
         try:
-            if ALLOWED and fetch_draws.fetch(last_draw() + 1):
-                run(["fetch_draws.py"], PROJECT)
-                run(["check_plays.py"], PROJECT)
-                s = load_state()
-                n = last_draw()
-                if s.get("announced", 0) < n:
-                    msg = result_message(n)
-                    for chat in ALLOWED:
-                        send(chat, msg, M.keyboard("tickets")[1])
-                    s["announced"] = n
-                    save_state(s)
+            if ALLOWED:
+                announce_results()
         except Exception as e:
-            print("watcher:", e)
+            print(f"{stamp()} watcher: {e}")
         time.sleep(15 * 60)
 
 
@@ -323,7 +377,7 @@ def main():
         res = tg("getUpdates", offset=offset, timeout=50, allowed_updates=["message", "callback_query"])
         for u in res.get("result", []):
             offset = u["update_id"] + 1
-            s = load_state(); s["offset"] = offset; save_state(s)
+            update_state(offset=offset)
             if "callback_query" in u:
                 q = u["callback_query"]
                 chat = q["message"]["chat"]["id"]

@@ -15,4 +15,6 @@ Runs on the laptop; you use it from your phone.
 
 Buying: **Buy** → the bot shows draw, grids and total with **✅ Confirm / ❌ Cancel** → Confirm runs `autologin\buy_tickets.py --yes` (all its checks apply: right draw, not bought yet, cart verified, Zeed off, total, balance, spend cap) and sends the result and a screenshot. Only allowed chat ids can use it; typing `/buyconfirm` by hand is refused.
 
-After each draw the bot checks the result on its own (every 15 min) and sends your hits and winnings.
+If BUY was pressed but lldj didn't confirm it (slow page, lost connection), the bot doesn't buy again. It asks you to look in Account History and answer **✅ Yes, it's there / ❌ No, it isn't**.
+
+After each draw the bot checks the result on its own (every 15 min) and sends your winning tickets and the amount. If it was off, it sends the results it missed when it starts again (the last 5 draws at most).
