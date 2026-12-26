@@ -1,10 +1,10 @@
 {
  "draw": 2479,
  "created": "2026-12-26T01:18:51",
- "strategy": "all_methods:all",
+ "strategy": "all_methods:all (10) + consensus top 18 numbers of the best replay methods (12)",
  "per_method": 2,
  "random": false,
- "max_shared": 1,
+ "max_shared": 2,
  "price_per_grid": 100000,
  "zeed": false,
  "purchased": true,
@@ -18,7 +18,19 @@
   "bonus_follow",
   "longrun",
   "trend",
-  "hot_200"
+  "hot_200",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus",
+  "consensus"
  ],
  "grids": [
   [
@@ -100,9 +112,106 @@
    18,
    30,
    35
+  ],
+  [
+   4,
+   7,
+   22,
+   25,
+   29,
+   30
+  ],
+  [
+   13,
+   14,
+   22,
+   23,
+   30,
+   32
+  ],
+  [
+   4,
+   6,
+   13,
+   23,
+   28,
+   29
+  ],
+  [
+   6,
+   14,
+   18,
+   25,
+   28,
+   30
+  ],
+  [
+   7,
+   14,
+   28,
+   29,
+   32,
+   34
+  ],
+  [
+   4,
+   7,
+   14,
+   18,
+   19,
+   23
+  ],
+  [
+   7,
+   13,
+   18,
+   22,
+   24,
+   28
+  ],
+  [
+   19,
+   22,
+   23,
+   25,
+   28,
+   34
+  ],
+  [
+   4,
+   6,
+   18,
+   22,
+   32,
+   34
+  ],
+  [
+   4,
+   13,
+   14,
+   24,
+   25,
+   34
+  ],
+  [
+   13,
+   18,
+   19,
+   29,
+   30,
+   34
+  ],
+  [
+   6,
+   19,
+   24,
+   25,
+   29,
+   32
   ]
  ],
  "purchased_at": "2026-12-26",
  "bought_via": "chrome (user pressed BUY)",
- "evidence": "cart emptied and lldj balance fell 2,253,744 -> 1,253,744 LBP (= 10 x 100,000, Zeed off)"
+ "evidence": "Account History: 8697256 = 1,000,000 (tickets 1-10), 8697260 = 1,200,000 (tickets 11-22); balance 2,253,744 -> 53,744 LBP, Zeed off",
+ "order": "8697256, 8697260"
 }
