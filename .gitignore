@@ -8,3 +8,7 @@ bot/state.json
 data/all_combos.npy
 data/balance.json
 plays/*.png
+
+# personal spending records: never push
+private/
+*.xlsx
