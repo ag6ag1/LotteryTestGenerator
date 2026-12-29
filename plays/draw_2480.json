@@ -5,7 +5,7 @@
  "max_shared": 1,
  "price_per_grid": 100000,
  "zeed": false,
- "purchased": false,
+ "purchased": true,
  "grids": [
   [
    26,
@@ -71,5 +71,9 @@
    35,
    38
   ]
- ]
+ ],
+ "purchased_at": "2026-12-29",
+ "bought_via": "chrome (user pressed BUY)",
+ "evidence": "Account History: 8714881 = 800,000 (tickets 1-8); balance 853,744 -> 53,744 LBP, Zeed off",
+ "order": "8714881"
 }

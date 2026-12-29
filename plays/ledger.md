@@ -10,7 +10,8 @@
 | 2477 | 2026-12-21 | 7 23 30 33 37 41 +6 | 18 | yes | 1,800,000 | 0/1/0/0/0 | 1,810,578 | +10,578 |
 | 2478 | 2026-12-24 | 8 22 29 30 34 35 +37 | 22 | yes | 2,200,000 | 2/0/0/0/0 | 800,000 | -1,400,000 |
 | 2479 | 2026-12-28 | 19 28 30 31 34 40 +2 | 22 | yes | 2,200,000 | 2/0/0/0/0 | 800,000 | -1,400,000 |
+| 2480 | pending | – | 8 | yes | 800,000 | – | – | – |
 
-**Real money total:** spent 22,200,000 LBP, won 5,010,578 LBP, net -17,189,422 LBP
+**Real money total:** spent 23,000,000 LBP, won 5,010,578 LBP, net -17,989,422 LBP
 
 Won = what lldj pays: prizes above 400,000 LBP minus 20%, or the exact amount credited when it was copied from Account History ("paid" in the play file).
