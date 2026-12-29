@@ -11,6 +11,7 @@ Tools to download the full LLDJ Loto history, test number-picking strategies hon
 | `all_methods.py` | N tickets per algorithm, no randomness (`--set classic` 13 algorithms, `--set new` 9 more, `--set all`), `--save` → `plays/`. `--max-shared K` makes one spread-out set: the methods take turns in replay order and no two tickets share more than K numbers (`auto` picks K; `--limit N` stops at N tickets). The Telegram `/prepare N` uses `--max-shared auto`. |
 | `patterns.py` | Pattern search (22 fair-draw tests vs simulated histories and exact combination shapes), walk-forward replay of every algorithm, value of a ticket vs jackpot → `reports/patterns.md`. |
 | `spread.py` | N grids spread over all 42 numbers (best chance that at least one grid gets 3+). |
+| `site_methods.py`, `consensus.py` | Methods from prediction sites plus two small AI models, replayed on draws #501–#2479 (none beats chance: best z = +1.6), and 8 tickets from the consensus ranking of the best methods and the sites' picks. |
 | `video_method.py` | The "filter all combinations" method from the video, with a walk-forward test (no edge). |
 | `bot/`, `autologin/` | Telegram bot (`/buy` → Confirm buys the saved grids) and the lldj sign-in / buy scripts it runs. |
 | `lbn_6_42_all.txt` | Complete corrected history (all 2,469 draws, newest first) in the same format as the original files. |
